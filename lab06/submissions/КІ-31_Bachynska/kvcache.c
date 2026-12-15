@@ -85,6 +85,8 @@ static void kv_set(struct kv *t, const char *key, const char *val)
 {
     struct entry **pp = kv_slot(t, key);
     if (*pp) {
+        /* Leak pattern: overwriting an allocated value without freeing it. */
+        free((*pp)->val);
         (*pp)->val = xstrdup(val);
         return;
     }
@@ -108,7 +110,12 @@ static int kv_del(struct kv *t, const char *key)
     struct entry *e = *pp;
     if (!e) return 0;
     *pp = e->next;
+
+    /* Leak pattern: freeing an entry without freeing its allocated fields. */
+    free(e->key);
+    free(e->val);
     free(e);
+
     t->count--;
     return 1;
 }
@@ -116,6 +123,19 @@ static int kv_del(struct kv *t, const char *key)
 /* TODO 4. Звільнити всю пам'ять таблиці. */
 static void kv_destroy(struct kv *t)
 {
+    /* Leak pattern: destroying the bucket array without freeing its entries. */
+    for (size_t i = 0; i < t->nbucket; i++) {
+        struct entry *e = t->bucket[i];
+
+        while (e) {
+            struct entry *next = e->next;
+            free(e->key);
+            free(e->val);
+            free(e);
+            e = next;
+        }
+    }
+
     free(t->bucket);
     t->bucket = NULL;
     t->nbucket = t->count = 0;
@@ -178,9 +198,10 @@ static void execute(struct kv *t, char *line)
     if (strcmp(cmd, "SET") == 0) {
         char *k = strtok(NULL, " ");
         if (!k) { puts("error: usage"); return; }
-        char *key = xstrdup(k);
         char *val = strtok(NULL, "");          /* решта рядка */
         if (!val) { puts("error: usage"); return; }
+
+        char *key = xstrdup(k);
         kv_set(t, key, val);
         free(key);
         puts("OK");
