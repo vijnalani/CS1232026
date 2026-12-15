@@ -82,12 +82,24 @@ static struct entry **kv_slot(struct kv *t, const char *key)
 static void kv_set(struct kv *t, const char *key, const char *val)
 {
     struct entry **pp = kv_slot(t, key);
+
     if (*pp) {
-        /* Leak pattern: overwriting an allocated value without freeing it. */
-        free((*pp)->val);
-        (*pp)->val = xstrdup(val);
+        /* Leak pattern: overwriting an allocated value without freeing the old entry. */
+        struct entry *old = *pp;
+        struct entry *e = xmalloc(sizeof *e);
+
+        e->key = xstrdup(key);
+        e->val = xstrdup(val);
+        e->next = old->next;
+
+        *pp = e;
+
+        free(old->key);
+        free(old->val);
+        free(old);
         return;
     }
+
     struct entry *e = xmalloc(sizeof *e);
     e->key = xstrdup(key);
     e->val = xstrdup(val);
@@ -187,19 +199,28 @@ static char *read_line(FILE *f, char **buf, size_t *cap)
 {
     size_t len = 0;
     int c;
+
     while ((c = getc(f)) != EOF && c != '\n') {
         if (len + 1 >= *cap) {
-            *cap = *cap ? 2 * *cap : 64;
-            *buf = realloc(*buf, *cap);
-            if (!*buf) return NULL;            /* пам'яті немає — далі не читаємо */
+            size_t new_cap = *cap ? 2 * *cap : 64;
+            char *new_buf = realloc(*buf, new_cap);
+
+            if (!new_buf) return NULL;
+
+            *buf = new_buf;
+            *cap = new_cap;
         }
+
         (*buf)[len++] = (char)c;
     }
+
     if (c == EOF && len == 0) return NULL;
-    if (!*buf) {                               /* порожній рядок на самому початку */
+
+    if (!*buf) {
         *buf = xmalloc(1);
         *cap = 1;
     }
+
     (*buf)[len] = '\0';
     return *buf;
 }
