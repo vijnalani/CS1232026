@@ -34,12 +34,10 @@ struct kv {
     size_t count;
 };
 
-/* Історія запитів GET: однозв'язний список, новіші — на початку. */
-struct hnode {
-    char *key;
-    struct hnode *next;
-};
-static struct hnode *history;
+/* Історія запитів GET: кільцевий буфер на HIST_SHOW ключів. */
+static char *history[HIST_SHOW];
+static size_t history_next;
+static size_t history_count;
 
 static void *xmalloc(size_t n)
 {
@@ -148,19 +146,37 @@ static void kv_destroy(struct kv *t)
  * рядків і не забудьте звільнити його наприкінці роботи. */
 static void history_add(const char *key)
 {
-    struct hnode *h = xmalloc(sizeof *h);
-    h->key = xstrdup(key);
-    h->next = history;
-    history = h;
+    free(history[history_next]);
+    history[history_next] = xstrdup(key);
+
+    history_next = (history_next + 1) % HIST_SHOW;
+
+    if (history_count < HIST_SHOW)
+        history_count++;
 }
 
 static void history_print(void)
 {
     fputs("history", stdout);
-    int n = 0;
-    for (struct hnode *h = history; h && n < HIST_SHOW; h = h->next, n++)
-        printf(" %s", h->key);
+
+    for (size_t n = 0; n < history_count; n++) {
+        size_t i = (history_next + HIST_SHOW - 1 - n) % HIST_SHOW;
+        printf(" %s", history[i]);
+    }
+
     putchar('\n');
+}
+
+static void history_destroy(void)
+{
+    /* Leak pattern: retaining allocated history strings until process exit. */
+    for (size_t i = 0; i < HIST_SHOW; i++) {
+        free(history[i]);
+        history[i] = NULL;
+    }
+
+    history_count = 0;
+    history_next = 0;
 }
 
 /* ---------------- ввід ---------------- */
@@ -235,5 +251,6 @@ int main(void)
         execute(&t, line);
     free(buf);
     kv_destroy(&t);
+    history_destroy();
     return 0;
 }
