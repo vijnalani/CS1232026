@@ -84,7 +84,7 @@ static void kv_set(struct kv *t, const char *key, const char *val)
     struct entry **pp = kv_slot(t, key);
 
     if (*pp) {
-        /* Leak pattern: overwriting an allocated value without freeing the old entry. */
+        /* Leak pattern: lost reference — замена существующей записи без освобождения старой. */
         struct entry *old = *pp;
         struct entry *e = xmalloc(sizeof *e);
 
@@ -121,7 +121,7 @@ static int kv_del(struct kv *t, const char *key)
     if (!e) return 0;
     *pp = e->next;
 
-    /* Leak pattern: freeing an entry without freeing its allocated fields. */
+    /* Leak pattern: incomplete deallocation — освобождение записи и её полей. */
     free(e->key);
     free(e->val);
     free(e);
@@ -133,7 +133,7 @@ static int kv_del(struct kv *t, const char *key)
 /* TODO 4. Звільнити всю пам'ять таблиці. */
 static void kv_destroy(struct kv *t)
 {
-    /* Leak pattern: destroying the bucket array without freeing its entries. */
+    /* Leak pattern: incomplete deallocation — освобождение всех записей при уничтожении таблицы. */
     for (size_t i = 0; i < t->nbucket; i++) {
         struct entry *e = t->bucket[i];
 
